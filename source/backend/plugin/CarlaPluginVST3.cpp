@@ -3200,10 +3200,44 @@ public:
                     midiSize = 3;
                     break;
                 case V3_EVENT_LEGACY_MIDI_CC_OUT:
-                    midiData[0] = MIDI_STATUS_CONTROL_CHANGE | (v3event.midi_cc_out.channel & MIDI_CHANNEL_BIT);
-                    midiData[1] = v3event.midi_cc_out.cc_number;
-                    midiData[2] = v3event.midi_cc_out.value;
-                    midiSize = 3;
+                    // VST3's LegacyMIDICCOutEvent overloads controlNumber with sentinel values
+                    // above the valid 0-127 CC range (see Steinberg's ControllerNumbers enum,
+                    // "Extra for kLegacyMIDICCOutEvent") to carry Program Change, Channel
+                    // Pressure, Pitch Bend and Poly Pressure as well as plain CC. Sending
+                    // cc_number as-is for those (e.g. 130 for Program Change) produces an
+                    // invalid MIDI data byte (high bit set) that gets silently dropped
+                    // downstream, so decode them into their real status byte here instead.
+                    switch (v3event.midi_cc_out.cc_number)
+                    {
+                    case 128: // kAfterTouch (channel pressure)
+                        midiData[0] = MIDI_STATUS_CHANNEL_PRESSURE | (v3event.midi_cc_out.channel & MIDI_CHANNEL_BIT);
+                        midiData[1] = static_cast<uint8_t>(v3event.midi_cc_out.value);
+                        midiSize = 2;
+                        break;
+                    case 129: // kPitchBend
+                        midiData[0] = MIDI_STATUS_PITCH_WHEEL_CONTROL | (v3event.midi_cc_out.channel & MIDI_CHANNEL_BIT);
+                        midiData[1] = static_cast<uint8_t>(v3event.midi_cc_out.value);
+                        midiData[2] = static_cast<uint8_t>(v3event.midi_cc_out.value2);
+                        midiSize = 3;
+                        break;
+                    case 130: // kCtrlProgramChange
+                        midiData[0] = MIDI_STATUS_PROGRAM_CHANGE | (v3event.midi_cc_out.channel & MIDI_CHANNEL_BIT);
+                        midiData[1] = static_cast<uint8_t>(v3event.midi_cc_out.value);
+                        midiSize = 2;
+                        break;
+                    case 131: // kCtrlPolyPressure (value = pitch, value2 = pressure)
+                        midiData[0] = MIDI_STATUS_POLYPHONIC_AFTERTOUCH | (v3event.midi_cc_out.channel & MIDI_CHANNEL_BIT);
+                        midiData[1] = static_cast<uint8_t>(v3event.midi_cc_out.value);
+                        midiData[2] = static_cast<uint8_t>(v3event.midi_cc_out.value2);
+                        midiSize = 3;
+                        break;
+                    default: // regular 0-127 Control Change
+                        midiData[0] = MIDI_STATUS_CONTROL_CHANGE | (v3event.midi_cc_out.channel & MIDI_CHANNEL_BIT);
+                        midiData[1] = v3event.midi_cc_out.cc_number;
+                        midiData[2] = static_cast<uint8_t>(v3event.midi_cc_out.value);
+                        midiSize = 3;
+                        break;
+                    }
                     break;
                 default:
                     continue;
